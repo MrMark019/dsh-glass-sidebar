@@ -38,10 +38,15 @@ which the plugin layer does not expose):
    changed.
 2. The package exports `./assets/*`, so the client asset route serves it at
    `plugins/dsh-glass-sidebar/assets/wallpaper.<ext>`.
-3. The browser half points `--dsh-glass-wallpaper` at that URL — the Host bakes an
-   absolute URL into the page head, and the Client re-probes on window focus with
-   a fresh cache token, so a wallpaper change reaches an open page without a
-   reload (the Host serves the asset with `no-store`).
+3. The browser half points `--dsh-glass-wallpaper` at that URL — the Host bakes
+   the page-relative URL into the page head, and the Client re-probes every 45 s
+   while the page is visible (and on focus) with a fresh cache token, so a
+   wallpaper change reaches an open page without a reload.
+   The URL stays **relative on purpose**: since DSH 0.3.0 the Desktop serves the
+   page from its own `dsh-app://app/` scheme, where only the carrier's plugin
+   route resolves — an absolute `http://127.0.0.1:<port>` image never loads. Each
+   candidate URL is verified by loading it, and the painted wash stays when none
+   answers.
 
 When no wallpaper is readable (non-Windows, a solid-colour background, an
 unreadable file) the backdrop falls back to a painted blue wash, and the plugin
@@ -101,8 +106,8 @@ slider never restarts the plugin.
   desktop: the window stays opaque. Reaching Windows Mica/Acrylic would require
   Electron window control, which the plugin layer does not expose.
 - Following a wallpaper change without a reload costs one asset fetch (~the
-  wallpaper's size) at most once a minute, on focus; a page reload always picks
-  the current file up immediately.
+  wallpaper's size) at most once every 45 s while the page is visible, plus one
+  on focus; a page reload always picks the current file up immediately.
 - Windows only for the wallpaper itself (it reads the Themes folder). Other
   platforms keep the painted wash, which still gives a working glass surface.
 - A wallpaper whose format changes (`png` → `jpg`) keeps the old asset extension

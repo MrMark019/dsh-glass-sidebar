@@ -40,7 +40,9 @@ window.__ModuleLoader__.load({
     /** Asset extensions the Host may publish, most likely first. */
     const WALLPAPER_EXTENSIONS = ['jpg', 'png', 'webp']
     /** Minimum gap between live wallpaper re-probes (ms). */
-    const WALLPAPER_REFRESH_MS = 60000
+    const WALLPAPER_REFRESH_MS = 30000
+    /** Background re-probe period so a wallpaper change lands without focus (ms). */
+    const WALLPAPER_POLL_MS = 45000
     /** Accepted ranges, mirrored from the Host Config schema. */
     const BLUR = Object.freeze({ min: 0, max: 40, default: 18 })
     const OPACITY = Object.freeze({ min: 20, max: 100, default: 62 })
@@ -246,6 +248,16 @@ html[${ATTR}='on'] :has(> [class*='_sidebarCol'])[data-sidebar-drawer] [class*='
     }
 
     /**
+     * Unwrap a CSS `url(...)` value into the bare URL.
+     * @param value - CSS value holding one url().
+     * @returns the URL, or undefined when the value is not a url().
+     */
+    function stripUrl(value) {
+      const match = /^url\(\s*["']?([^"')]+)["']?\s*\)$/u.exec(typeof value === 'string' ? value.trim() : '')
+      return match === null ? undefined : match[1]
+    }
+
+    /**
      * Read the wallpaper variable from the document root, inline first.
      * @param root - document root.
      * @returns the current CSS value, or `''` when none is set.
@@ -259,27 +271,34 @@ html[${ATTR}='on'] :has(> [class*='_sidebarCol'])[data-sidebar-drawer] [class*='
     /**
      * Point the backdrop at the published wallpaper.
      *
-     * The Host bakes an absolute asset URL into the page and rewrites the file
-     * when Windows changes the wallpaper, so bumping the cache token is enough to
-     * follow the change without reloading. When no asset answers, the variable is
-     * cleared and the painted wash stays as the backdrop.
+     * Candidates are verified by loading them, in this order: the page-relative
+     * asset (the Desktop serves the page from its own scheme, where an absolute
+     * http image never loads), the value already in place, then the http origin
+     * for the Web profile. The Host rewrites the asset when Windows changes the
+     * wallpaper, so a fresh cache token is enough to follow the change without
+     * reloading the page.
      * @param root - document root carrying the variable.
      * @param version - cache-busting token for this probe.
+     * @returns the URL that loaded, or undefined when none did.
      */
     function refreshWallpaper(root, version) {
-      const bumped = bumpWallpaperUrl(currentWallpaper(root), version)
-      if (bumped !== undefined) {
-        root.style.setProperty(VAR_WALLPAPER, bumped)
-        return
-      }
       if (typeof Image !== 'function') return
+      const candidates = WALLPAPER_EXTENSIONS.map(extension => wallpaperUrl(extension, version))
+      const bumped = stripUrl(bumpWallpaperUrl(currentWallpaper(root), version))
+      if (bumped !== undefined && !candidates.includes(bumped)) candidates.push(bumped)
+      if (typeof location === 'object' && /^https?:$/u.test(location.protocol)) {
+        for (const extension of WALLPAPER_EXTENSIONS) {
+          const absolute = location.origin + '/' + wallpaperUrl(extension, version)
+          if (!candidates.includes(absolute)) candidates.push(absolute)
+        }
+      }
       const attempt = (index) => {
-        const extension = WALLPAPER_EXTENSIONS[index]
-        if (extension === undefined) {
-          root.style.removeProperty(VAR_WALLPAPER)
+        const url = candidates[index]
+        if (url === undefined) {
+          // Nothing answered: let the painted wash be the backdrop.
+          root.style.setProperty(VAR_WALLPAPER, 'none')
           return
         }
-        const url = wallpaperUrl(extension, version)
         const image = new Image()
         image.onload = () => { root.style.setProperty(VAR_WALLPAPER, 'url("' + url + '")') }
         image.onerror = () => { attempt(index + 1) }
@@ -643,12 +662,15 @@ html[${ATTR}='on'] :has(> [class*='_sidebarCol'])[data-sidebar-drawer] [class*='
         }
         const onFocus = () => { refresh() }
         const onVisibility = () => { if (document.visibilityState !== 'hidden') refresh() }
+        const poll = () => { if (document.visibilityState !== 'hidden') refresh() }
         refresh()
         window.addEventListener('focus', onFocus)
         document.addEventListener('visibilitychange', onVisibility)
+        const timer = setInterval(poll, WALLPAPER_POLL_MS)
         return () => {
           window.removeEventListener('focus', onFocus)
           document.removeEventListener('visibilitychange', onVisibility)
+          clearInterval(timer)
           root.style.removeProperty(VAR_WALLPAPER)
         }
       }, 'glass-sidebar: wallpaper backdrop')
@@ -673,7 +695,7 @@ html[${ATTR}='on'] :has(> [class*='_sidebarCol'])[data-sidebar-drawer] [class*='
       inject,
       apply,
       // Pure surface for the Node test harness; the plugin entry ignores it.
-      __glass: { clampInt, readValue, readBootState, createStore, applyDocument, wallpaperUrl, bumpWallpaperUrl, bootKeys: { ATTR, VAR_BLUR, VAR_ALPHA, VAR_WALLPAPER, WALLPAPER_BASE, STYLE_ID, ROWS, BLUR, OPACITY, DEFAULTS, WRITE_DELAY_MS }, CSS },
+      __glass: { clampInt, readValue, readBootState, createStore, applyDocument, wallpaperUrl, bumpWallpaperUrl, stripUrl, bootKeys: { ATTR, VAR_BLUR, VAR_ALPHA, VAR_WALLPAPER, WALLPAPER_BASE, STYLE_ID, ROWS, BLUR, OPACITY, DEFAULTS, WRITE_DELAY_MS }, CSS },
     }
   },
 })

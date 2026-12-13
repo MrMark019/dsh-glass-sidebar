@@ -202,9 +202,10 @@ export function apply(ctx, config) {
       try { return syncWallpaper() } catch (_wallpaperUnavailable) { return undefined }
     })()
     if (asset === undefined) return
-    let origin = ''
-    try { origin = ctx.get('webServer')?.getOrigin?.() ?? '' } catch (_noWebServer) { origin = '' }
-    const url = origin === '' ? asset : `${origin.replace(/\/+$/u, '')}/${asset}`
-    table.push({ kind: 'style', text: `html{--dsh-glass-wallpaper:url("${url}")}` })
+    // Relative on purpose: the Desktop serves the page from its own scheme
+    // (`dsh-app://app/`), where this path resolves through the same plugin route
+    // as the bundles; an absolute http URL never loads there. The Web profile
+    // resolves the same relative path against its own origin.
+    table.push({ kind: 'style', text: `html{--dsh-glass-wallpaper:url("${asset}")}` })
   }, { prepend: true })
 }
